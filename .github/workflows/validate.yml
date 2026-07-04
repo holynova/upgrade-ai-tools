@@ -13,5 +13,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m py_compile upgrade-ai-tools/scripts/upgrade_ai_tools.py
+      - run: python -m json.tool upgrade-ai-tools/references/ai-tool-packages.json >/dev/null
+      - run: python -m json.tool upgrade-ai-tools/references/supported-agents.json >/dev/null
+      - run: python -m unittest discover -s tests -v
       - run: test -f upgrade-ai-tools/SKILL.md
       - run: test -f upgrade-ai-tools/agents/openai.yaml

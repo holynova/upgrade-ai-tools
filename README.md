@@ -52,6 +52,15 @@ python3 upgrade-ai-tools/scripts/upgrade_ai_tools.py --platform windows
 - Does not uninstall, clean caches, reset configs, or install duplicate package-manager copies.
 - Reports commands, failures, and manual GUI updater steps.
 
+## Test
+
+```bash
+python3 -m unittest discover -s tests -v
+python3 -m py_compile upgrade-ai-tools/scripts/upgrade_ai_tools.py
+python3 -m json.tool upgrade-ai-tools/references/ai-tool-packages.json >/dev/null
+python3 -m json.tool upgrade-ai-tools/references/supported-agents.json >/dev/null
+```
+
 ## 中文
 
 这是一个用于审计并升级 AI 开发工具的 agent skill，覆盖 CLI、桌面 App、IDE 插件和本地 agent skills。它会先识别已有安装来源，再按平台使用 macOS 的 Homebrew、Windows 的 winget/scoop/choco、npm/pnpm/yarn、pipx、uv、cargo、VS Code 兼容插件命令或 `npx skills` 升级，并在 `~/ai-upgrade-reports/` 生成 Markdown 与 JSON 报告。
@@ -103,3 +112,12 @@ python3 upgrade-ai-tools/scripts/upgrade_ai_tools.py --platform windows
 - 高风险升级优先使用 `--plan-json`，由 agent 复核后再用 `--apply-plan` 执行。
 - 不卸载软件、不清理缓存、不重置配置，也不跨包管理器重复安装。
 - 报告会保留命令、失败信息和需要手动处理的 GUI 更新步骤。
+
+## 测试
+
+```bash
+python3 -m unittest discover -s tests -v
+python3 -m py_compile upgrade-ai-tools/scripts/upgrade_ai_tools.py
+python3 -m json.tool upgrade-ai-tools/references/ai-tool-packages.json >/dev/null
+python3 -m json.tool upgrade-ai-tools/references/supported-agents.json >/dev/null
+```
