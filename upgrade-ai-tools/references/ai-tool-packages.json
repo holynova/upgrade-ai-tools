@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "tools": [
+    {
+      "id": "aider",
+      "aliases": ["aider", "aider-chat"],
+      "npm": [],
+      "homebrew_formulae": ["aider", "aider-chat"],
+      "homebrew_casks": [],
+      "pipx": ["aider-chat"],
+      "uv": ["aider-chat"],
+      "cargo": []
+    },
+    {
+      "id": "antigravity",
+      "aliases": ["antigravity", "antigravity-cli"],
+      "npm": [],
+      "homebrew_formulae": [],
+      "homebrew_casks": ["antigravity", "antigravity-ide"],
+      "pipx": [],
+      "uv": [],
+      "cargo": []
+    },
+    {
+      "id": "claude-code",
+      "aliases": ["anthropic", "claude", "claude-code"],
+      "npm": ["@anthropic-ai/claude-code"],
+      "homebrew_formulae": ["claude", "claude-code"],
+      "homebrew_casks": ["claude", "claude-code"],
+      "pipx": [],
+      "uv": [],
+      "cargo": []
+    },
+    {
+      "id": "codex",
+      "aliases": ["codex", "openai"],
+      "npm": ["@openai/codex"],
+      "homebrew_formulae": ["codex", "openai"],
+      "homebrew_casks": ["codexbar"],
+      "pipx": [],
+      "uv": [],
+      "cargo": []
+    },
+    {
+      "id": "cursor",
+      "aliases": ["cursor"],
+      "npm": [],
+      "homebrew_formulae": [],
+      "homebrew_casks": ["cursor"],
+      "pipx": [],
+      "uv": [],
+      "cargo": []
+    },
+    {
+      "id": "devin",
+      "aliases": ["devin"],
+      "npm": [],
+      "homebrew_formulae": ["devin"],
+      "homebrew_casks": ["devin"],
+      "pipx": [],
+      "uv": [],
+      "cargo": []
+    },
+    {
+      "id": "gemini-cli",
+      "aliases": ["gemini", "gemini-cli"],
+      "npm": ["@google/gemini-cli"],
+      "homebrew_formulae": ["gemini-cli"],
+      "homebrew_casks": [],
+      "pipx": [],
+      "uv": [],
+      "cargo": []
+    },
+    {
+      "id": "windsurf",
+      "aliases": ["codeium", "windsurf"],
+      "npm": [],
+      "homebrew_formulae": [],
+      "homebrew_casks": ["windsurf"],
+      "pipx": [],
+      "uv": [],
+      "cargo": []
+    }
+  ],
+  "extension_hints": ["anthropic", "claude", "cline", "codeium", "continue", "cursor", "openai", "roo", "windsurf"]
+}

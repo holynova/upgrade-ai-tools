@@ -51,6 +51,18 @@ class UpgradeAiToolsTests(unittest.TestCase):
         self.assertFalse(self.mod.matches_filter("Claude.app", {"windsurf"}))
         self.assertTrue(self.mod.matches_filter("anything", set()))
 
+    def test_tool_sets_include_reference_config_values(self):
+        self.assertIn("@openai/codex", self.mod.NPM_SCOPED_HINTS)
+        self.assertIn("antigravity-ide", self.mod.BREW_AI_CASKS)
+        self.assertIn("gemini-cli", self.mod.BREW_AI_FORMULAE)
+        self.assertIn("windsurf", self.mod.EXTENSION_HINTS)
+
+    def test_supported_agent_skill_dirs_include_codex_and_windsurf(self):
+        paths = {str(path) for path in self.mod.load_supported_agent_skill_dirs()}
+
+        self.assertIn(str(Path.home() / ".codex" / "skills"), paths)
+        self.assertIn(str(Path.home() / ".codeium" / "windsurf" / "skills"), paths)
+
     def test_run_skips_mutating_commands_in_dry_run(self):
         ctx = self.mod.Context(apply=False, only=set())
 

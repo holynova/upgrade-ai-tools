@@ -17,7 +17,9 @@ from pathlib import Path
 from typing import Iterable
 
 
-AI_HINTS = {
+REFERENCE_DIR = Path(__file__).resolve().parents[1] / "references"
+
+DEFAULT_AI_HINTS = {
     "aider",
     "aider-chat",
     "anthropic",
@@ -37,13 +39,13 @@ AI_HINTS = {
     "windsurf",
 }
 
-NPM_SCOPED_HINTS = {
+DEFAULT_NPM_SCOPED_HINTS = {
     "@anthropic-ai/claude-code",
     "@google/gemini-cli",
     "@openai/codex",
 }
 
-BREW_AI_CASKS = {
+DEFAULT_BREW_AI_CASKS = {
     "antigravity",
     "claude",
     "claude-code",
@@ -52,7 +54,7 @@ BREW_AI_CASKS = {
     "windsurf",
 }
 
-BREW_AI_FORMULAE = {
+DEFAULT_BREW_AI_FORMULAE = {
     "aider",
     "aider-chat",
     "claude",
@@ -63,7 +65,7 @@ BREW_AI_FORMULAE = {
     "openai",
 }
 
-EXTENSION_HINTS = {
+DEFAULT_EXTENSION_HINTS = {
     "anthropic",
     "claude",
     "cline",
@@ -74,6 +76,57 @@ EXTENSION_HINTS = {
     "roo",
     "windsurf",
 }
+
+
+def load_json_reference(name: str) -> dict:
+    path = REFERENCE_DIR / name
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def values_from_tools(config: dict, key: str) -> set[str]:
+    values: set[str] = set()
+    for tool in config.get("tools", []):
+        raw_values = tool.get(key, [])
+        if isinstance(raw_values, list):
+            values.update(str(value).lower() for value in raw_values if value)
+    return values
+
+
+def load_tool_sets() -> tuple[set[str], set[str], set[str], set[str], set[str]]:
+    config = load_json_reference("ai-tool-packages.json")
+    aliases = values_from_tools(config, "aliases")
+    npm = values_from_tools(config, "npm")
+    formulae = values_from_tools(config, "homebrew_formulae")
+    casks = values_from_tools(config, "homebrew_casks")
+    extension_hints = set(str(value).lower() for value in config.get("extension_hints", []) if value)
+    return (
+        set(DEFAULT_AI_HINTS) | aliases | npm | formulae | casks,
+        set(DEFAULT_NPM_SCOPED_HINTS) | npm,
+        set(DEFAULT_BREW_AI_FORMULAE) | formulae,
+        set(DEFAULT_BREW_AI_CASKS) | casks,
+        set(DEFAULT_EXTENSION_HINTS) | extension_hints | aliases,
+    )
+
+
+def load_supported_agent_skill_dirs() -> list[Path]:
+    config = load_json_reference("supported-agents.json")
+    paths: list[Path] = []
+    seen: set[Path] = set()
+    for agent in config.get("agents", []):
+        global_path = agent.get("global_path")
+        if not global_path:
+            continue
+        path = Path(str(global_path).replace("~", str(Path.home()), 1))
+        if path not in seen:
+            seen.add(path)
+            paths.append(path)
+    return paths
+
+
+AI_HINTS, NPM_SCOPED_HINTS, BREW_AI_FORMULAE, BREW_AI_CASKS, EXTENSION_HINTS = load_tool_sets()
 
 
 @dataclass
@@ -286,6 +339,9 @@ def detect_skills(ctx: Context) -> None:
         Path.home() / ".agents" / "skills",
         Path.home() / ".claude" / "skills",
     ]
+    for path in load_supported_agent_skill_dirs():
+        if path not in skill_dirs:
+            skill_dirs.append(path)
     existing = [path for path in skill_dirs if path.exists()]
     if existing:
         ctx.findings.append("Skill directories: " + ", ".join(str(path) for path in existing))
