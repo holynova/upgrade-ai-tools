@@ -159,12 +159,12 @@ def is_ai_name(name: str) -> bool:
 
 def parse_js_package_token(token: str) -> str:
     token = token.strip().strip("`-+| ")
+    token = re.sub(r"^[├└─│\s]+", "", token)
     if "/node_modules/" in token:
         token = token.rsplit("/node_modules/", 1)[1]
     if not token or token.startswith("/"):
         return ""
     token = token.split()[0].strip()
-    token = re.sub(r"^[├└─│\s]+", "", token)
     if token.startswith("@"):
         parts = token.split("@")
         if len(parts) >= 3:
