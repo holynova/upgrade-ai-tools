@@ -36,6 +36,9 @@ The bundled script defaults to dry run:
 
 ```bash
 python3 upgrade-ai-tools/scripts/upgrade_ai_tools.py
+python3 upgrade-ai-tools/scripts/upgrade_ai_tools.py --plan-json ~/ai-upgrade-reports/plan.json
+python3 upgrade-ai-tools/scripts/upgrade_ai_tools.py --apply-plan ~/ai-upgrade-reports/plan.json
+python3 upgrade-ai-tools/scripts/upgrade_ai_tools.py --postcheck
 python3 upgrade-ai-tools/scripts/upgrade_ai_tools.py --apply
 python3 upgrade-ai-tools/scripts/upgrade_ai_tools.py --apply --only "claude,codex,windsurf"
 python3 upgrade-ai-tools/scripts/upgrade_ai_tools.py --platform windows
@@ -45,6 +48,7 @@ python3 upgrade-ai-tools/scripts/upgrade_ai_tools.py --platform windows
 
 - Upgrades only detected or explicitly requested tools.
 - Defaults to dry run unless `--apply` is passed.
+- Prefer `--plan-json`, agent review, then `--apply-plan` for higher-risk upgrades.
 - Does not uninstall, clean caches, reset configs, or install duplicate package-manager copies.
 - Reports commands, failures, and manual GUI updater steps.
 
@@ -84,6 +88,9 @@ Use $upgrade-ai-tools to upgrade my installed AI CLI tools, apps, IDEs, and agen
 
 ```bash
 python3 upgrade-ai-tools/scripts/upgrade_ai_tools.py
+python3 upgrade-ai-tools/scripts/upgrade_ai_tools.py --plan-json ~/ai-upgrade-reports/plan.json
+python3 upgrade-ai-tools/scripts/upgrade_ai_tools.py --apply-plan ~/ai-upgrade-reports/plan.json
+python3 upgrade-ai-tools/scripts/upgrade_ai_tools.py --postcheck
 python3 upgrade-ai-tools/scripts/upgrade_ai_tools.py --apply
 python3 upgrade-ai-tools/scripts/upgrade_ai_tools.py --apply --only "claude,codex,windsurf"
 python3 upgrade-ai-tools/scripts/upgrade_ai_tools.py --platform windows
@@ -93,5 +100,6 @@ python3 upgrade-ai-tools/scripts/upgrade_ai_tools.py --platform windows
 
 - 只升级已经检测到或用户明确要求的工具。
 - 默认 dry run，只有传入 `--apply` 才会执行升级。
+- 高风险升级优先使用 `--plan-json`，由 agent 复核后再用 `--apply-plan` 执行。
 - 不卸载软件、不清理缓存、不重置配置，也不跨包管理器重复安装。
 - 报告会保留命令、失败信息和需要手动处理的 GUI 更新步骤。

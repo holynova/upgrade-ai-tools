@@ -13,13 +13,33 @@ description: Upgrade installed AI developer tools, agent CLIs, desktop apps, IDE
 python3 /Users/sym/.codex/skills/upgrade-ai-tools/scripts/upgrade_ai_tools.py
 ```
 
-2. Review the planned package managers, matched tools, and warnings. If the request is truly to upgrade now, run:
+2. For the safest path, export a reviewed plan:
+
+```bash
+python3 /Users/sym/.codex/skills/upgrade-ai-tools/scripts/upgrade_ai_tools.py --plan-json ~/ai-upgrade-reports/plan.json
+```
+
+Review the plan JSON and Markdown report for duplicate package managers, unexpected commands, failures, and manual GUI updater steps.
+
+3. If the reviewed plan is acceptable, execute only that plan:
+
+```bash
+python3 /Users/sym/.codex/skills/upgrade-ai-tools/scripts/upgrade_ai_tools.py --apply-plan ~/ai-upgrade-reports/plan.json
+```
+
+4. Run a post-upgrade verification pass:
+
+```bash
+python3 /Users/sym/.codex/skills/upgrade-ai-tools/scripts/upgrade_ai_tools.py --postcheck
+```
+
+5. If the request is low-risk and explicitly asks to upgrade now, direct apply is also available:
 
 ```bash
 python3 /Users/sym/.codex/skills/upgrade-ai-tools/scripts/upgrade_ai_tools.py --apply
 ```
 
-3. If the user names specific tools, pass them as a filter:
+6. If the user names specific tools, pass them as a filter:
 
 ```bash
 python3 /Users/sym/.codex/skills/upgrade-ai-tools/scripts/upgrade_ai_tools.py --apply --only "claude,codex,windsurf"
@@ -27,7 +47,7 @@ python3 /Users/sym/.codex/skills/upgrade-ai-tools/scripts/upgrade_ai_tools.py --
 
 Use `--platform macos`, `--platform windows`, or `--platform linux` only when platform auto-detection is wrong or when producing a dry-run plan for another machine.
 
-4. Read the generated Markdown report and summarize the outcome, including:
+7. Read the generated Markdown report and summarize the outcome, including:
 - upgraded tools
 - tools already current or not found
 - failed commands with exit codes

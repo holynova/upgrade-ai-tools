@@ -503,10 +503,58 @@ def write_reports(ctx: Context) -> tuple[Path, Path]:
     return md_path, json_path
 
 
+def planned_commands(ctx: Context) -> list[dict]:
+    return [
+        {
+            "label": item.label,
+            "command": item.command,
+            "source_status": "dry-run-skipped" if item.skipped else item.returncode,
+        }
+        for item in ctx.results
+        if item.skipped
+    ]
+
+
+def write_plan_json(ctx: Context, path: Path) -> None:
+    payload = {
+        "schema": 1,
+        "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "platform": ctx.platform,
+        "only": sorted(ctx.only),
+        "commands": planned_commands(ctx),
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
+def load_plan_commands(path: Path) -> list[dict]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if payload.get("schema") != 1:
+        raise ValueError(f"Unsupported plan schema in {path}")
+    commands = payload.get("commands")
+    if not isinstance(commands, list):
+        raise ValueError(f"Plan {path} must contain a commands list")
+    for item in commands:
+        if not isinstance(item, dict) or not isinstance(item.get("label"), str) or not isinstance(item.get("command"), list):
+            raise ValueError(f"Plan {path} contains an invalid command entry")
+        if not all(isinstance(part, str) for part in item["command"]):
+            raise ValueError(f"Plan {path} contains a non-string command part")
+    return commands
+
+
+def apply_plan(ctx: Context, path: Path) -> None:
+    ctx.findings.append(f"Applying reviewed plan: {path}")
+    for item in load_plan_commands(path):
+        run(ctx, f"plan: {item['label']}", item["command"], mutate=True, timeout=1800)
+
+
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true", help="Run upgrade commands. Default is dry-run planning.")
+    parser.add_argument("--apply-plan", type=Path, help="Execute commands from a reviewed plan JSON instead of discovering upgrades.")
     parser.add_argument("--only", default="", help="Comma-separated tool name filters, such as claude,codex,windsurf.")
+    parser.add_argument("--plan-json", type=Path, help="Write dry-run planned upgrade commands to this JSON file for agent review.")
+    parser.add_argument("--postcheck", action="store_true", help="Annotate the report as a post-upgrade verification pass.")
     parser.add_argument("--platform", choices=["auto", "macos", "windows", "linux", "other"], default="auto", help="Override platform detection.")
     return parser.parse_args(argv)
 
@@ -514,20 +562,29 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
     only = {part.strip().lower() for part in args.only.split(",") if part.strip()}
-    ctx = Context(apply=args.apply, only=only, platform=normalize_platform(args.platform))
+    ctx = Context(apply=args.apply or args.apply_plan is not None, only=only, platform=normalize_platform(args.platform))
 
-    detect_homebrew(ctx)
-    detect_windows_package_managers(ctx)
-    detect_npm_like(ctx, "npm", ["npm", "list", "-g", "--depth=0", "--parseable"], ["npm", "install", "-g", "{package}@latest"])
-    detect_npm_like(ctx, "pnpm", ["pnpm", "list", "-g", "--depth=0"], ["pnpm", "add", "-g", "{package}@latest"])
-    detect_npm_like(ctx, "yarn", ["yarn", "global", "list", "--depth=0"], ["yarn", "global", "add", "{package}@latest"])
-    detect_python_tools(ctx)
-    detect_cargo(ctx)
-    detect_extensions(ctx)
-    detect_skills(ctx)
-    detect_direct_apps(ctx)
+    if args.postcheck:
+        ctx.findings.append("Postcheck mode: verify the report for remaining outdated tools, failures, and manual steps.")
+
+    if args.apply_plan:
+        apply_plan(ctx, args.apply_plan)
+    else:
+        detect_homebrew(ctx)
+        detect_windows_package_managers(ctx)
+        detect_npm_like(ctx, "npm", ["npm", "list", "-g", "--depth=0", "--parseable"], ["npm", "install", "-g", "{package}@latest"])
+        detect_npm_like(ctx, "pnpm", ["pnpm", "list", "-g", "--depth=0"], ["pnpm", "add", "-g", "{package}@latest"])
+        detect_npm_like(ctx, "yarn", ["yarn", "global", "list", "--depth=0"], ["yarn", "global", "add", "{package}@latest"])
+        detect_python_tools(ctx)
+        detect_cargo(ctx)
+        detect_extensions(ctx)
+        detect_skills(ctx)
+        detect_direct_apps(ctx)
 
     md_path, json_path = write_reports(ctx)
+    if args.plan_json:
+        write_plan_json(ctx, args.plan_json)
+        print(f"Plan JSON: {args.plan_json}")
     print(f"Markdown report: {md_path}")
     print(f"JSON report: {json_path}")
 

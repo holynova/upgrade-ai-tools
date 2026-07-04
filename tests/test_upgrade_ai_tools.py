@@ -115,6 +115,58 @@ class UpgradeAiToolsTests(unittest.TestCase):
             self.assertIn("AI Upgrade Report (DRY RUN)", md_path.read_text())
             self.assertIn("@openai/codex", json_path.read_text())
 
+    def test_write_plan_json_contains_only_skipped_mutating_commands(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ctx = self.mod.Context(apply=False, only={"codex"}, platform="macos")
+            ctx.results.append(
+                self.mod.CommandResult(
+                    label="read only",
+                    command=["npm", "list", "-g"],
+                    returncode=0,
+                )
+            )
+            ctx.results.append(
+                self.mod.CommandResult(
+                    label="npm upgrade @openai/codex",
+                    command=["npm", "install", "-g", "@openai/codex@latest"],
+                    returncode=None,
+                    skipped=True,
+                    note="dry run",
+                )
+            )
+            plan_path = Path(tmpdir) / "plan.json"
+
+            self.mod.write_plan_json(ctx, plan_path)
+            commands = self.mod.load_plan_commands(plan_path)
+
+            self.assertEqual(len(commands), 1)
+            self.assertEqual(commands[0]["label"], "npm upgrade @openai/codex")
+            self.assertEqual(commands[0]["command"], ["npm", "install", "-g", "@openai/codex@latest"])
+
+    def test_apply_plan_executes_reviewed_commands(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            plan_path = Path(tmpdir) / "plan.json"
+            plan_path.write_text(
+                """
+                {
+                  "schema": 1,
+                  "commands": [
+                    {
+                      "label": "python smoke",
+                      "command": ["python3", "-c", "print('ok')"]
+                    }
+                  ]
+                }
+                """,
+                encoding="utf-8",
+            )
+            ctx = self.mod.Context(apply=True, only=set(), platform="macos")
+
+            self.mod.apply_plan(ctx, plan_path)
+
+            self.assertEqual(ctx.results[0].returncode, 0)
+            self.assertIn("ok", ctx.results[0].stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
