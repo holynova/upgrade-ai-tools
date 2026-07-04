@@ -1,6 +1,6 @@
 ---
 name: upgrade-ai-tools
-description: Upgrade installed AI developer tools, agent CLIs, desktop apps, IDEs, and Codex/agent skills on macOS. Use when the user asks to update, upgrade, refresh, or audit AI software such as Claude Code, Codex, Devin, Windsurf, Cursor, Antigravity, Gemini CLI, Aider, Continue, Roo, Cline, or installed agent skills using direct app updaters, npm/pnpm/yarn, Homebrew, pipx, uv, cargo, VS Code extensions, or npx skills.
+description: Upgrade installed AI developer tools, agent CLIs, desktop apps, IDEs, and Codex/agent skills across macOS, Windows, and Linux-style CLI environments. Use when the user asks to update, upgrade, refresh, or audit AI software such as Claude Code, Codex, Devin, Windsurf, Cursor, Antigravity, Gemini CLI, Aider, Continue, Roo, Cline, or installed agent skills using direct app updaters, npm/pnpm/yarn, Homebrew, winget, scoop, choco, pipx, uv, cargo, VS Code extensions, or npx skills.
 ---
 
 # Upgrade AI Tools
@@ -25,6 +25,8 @@ python3 /Users/sym/.codex/skills/upgrade-ai-tools/scripts/upgrade_ai_tools.py --
 python3 /Users/sym/.codex/skills/upgrade-ai-tools/scripts/upgrade_ai_tools.py --apply --only "claude,codex,windsurf"
 ```
 
+Use `--platform macos`, `--platform windows`, or `--platform linux` only when platform auto-detection is wrong or when producing a dry-run plan for another machine.
+
 4. Read the generated Markdown report and summarize the outcome, including:
 - upgraded tools
 - tools already current or not found
@@ -45,7 +47,8 @@ python3 /Users/sym/.codex/skills/upgrade-ai-tools/scripts/upgrade_ai_tools.py --
 
 The script checks common installed sources:
 
-- Homebrew formulae and casks for CLI tools, apps, and IDEs.
+- Homebrew formulae and casks for macOS CLI tools, apps, and IDEs.
+- winget, scoop, and choco for Windows CLI tools and apps.
 - Global npm, pnpm, and yarn packages for AI CLIs.
 - pipx, uv tools, and cargo-installed CLIs.
 - VS Code, Cursor, Windsurf, and other `code`-compatible extension CLIs when present.

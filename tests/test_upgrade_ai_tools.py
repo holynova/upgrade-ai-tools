@@ -63,6 +63,26 @@ class UpgradeAiToolsTests(unittest.TestCase):
         self.assertIn(str(Path.home() / ".codex" / "skills"), paths)
         self.assertIn(str(Path.home() / ".codeium" / "windsurf" / "skills"), paths)
 
+    def test_normalize_platform_accepts_override(self):
+        self.assertEqual(self.mod.normalize_platform("windows"), "windows")
+        self.assertIn(self.mod.normalize_platform("auto"), {"macos", "windows", "linux", "other"})
+
+    def test_macos_specific_checks_are_skipped_on_windows(self):
+        ctx = self.mod.Context(apply=False, only=set(), platform="windows")
+
+        self.mod.detect_homebrew(ctx)
+        self.mod.detect_direct_apps(ctx)
+
+        self.assertIn("Skipped Homebrew checks on windows.", ctx.findings)
+        self.assertIn("Skipped direct macOS app checks on windows.", ctx.findings)
+
+    def test_windows_checks_are_skipped_on_macos(self):
+        ctx = self.mod.Context(apply=False, only=set(), platform="macos")
+
+        self.mod.detect_windows_package_managers(ctx)
+
+        self.assertEqual(ctx.findings, ["Skipped Windows package manager checks on macos."])
+
     def test_run_skips_mutating_commands_in_dry_run(self):
         ctx = self.mod.Context(apply=False, only=set())
 

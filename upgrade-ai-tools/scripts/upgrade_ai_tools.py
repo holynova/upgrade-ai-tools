@@ -144,6 +144,7 @@ class CommandResult:
 class Context:
     apply: bool
     only: set[str]
+    platform: str = "auto"
     results: list[CommandResult] = field(default_factory=list)
     findings: list[str] = field(default_factory=list)
     report_dir: Path = field(default_factory=lambda: Path.home() / "ai-upgrade-reports")
@@ -151,6 +152,22 @@ class Context:
 
 def have(command: str) -> bool:
     return shutil.which(command) is not None
+
+
+def detect_host_platform() -> str:
+    if sys.platform == "darwin":
+        return "macos"
+    if sys.platform.startswith("win"):
+        return "windows"
+    if sys.platform.startswith("linux"):
+        return "linux"
+    return "other"
+
+
+def normalize_platform(value: str) -> str:
+    if value == "auto":
+        return detect_host_platform()
+    return value
 
 
 def matches_filter(value: str, only: set[str]) -> bool:
@@ -205,6 +222,10 @@ def lines(text: str) -> list[str]:
     return [line.strip() for line in text.splitlines() if line.strip()]
 
 
+def matching_names(items: Iterable[str], only: set[str]) -> list[str]:
+    return sorted({item for item in items if is_ai_name(item) and matches_filter(item, only)})
+
+
 def is_ai_name(name: str) -> bool:
     lowered = name.lower()
     return lowered in NPM_SCOPED_HINTS or any(hint in lowered for hint in AI_HINTS)
@@ -227,6 +248,9 @@ def parse_js_package_token(token: str) -> str:
 
 
 def detect_homebrew(ctx: Context) -> None:
+    if ctx.platform != "macos":
+        ctx.findings.append(f"Skipped Homebrew checks on {ctx.platform}.")
+        return
     if not have("brew"):
         ctx.findings.append("Homebrew not found.")
         return
@@ -333,6 +357,49 @@ def detect_extensions(ctx: Context) -> None:
             run(ctx, f"{cli} install extension {ext}", [cli, "--install-extension", ext, "--force"], mutate=True, timeout=600)
 
 
+def detect_windows_package_managers(ctx: Context) -> None:
+    if ctx.platform != "windows":
+        ctx.findings.append(f"Skipped Windows package manager checks on {ctx.platform}.")
+        return
+
+    if have("winget"):
+        output = run(ctx, "winget list", ["winget", "list"], timeout=300).stdout
+        matches = matching_names((line.split()[0] for line in lines(output) if line.split()), ctx.only)
+        if matches:
+            ctx.findings.append("winget packages: " + ", ".join(matches))
+            for package in matches:
+                run(ctx, f"winget upgrade {package}", ["winget", "upgrade", package], mutate=True, timeout=1800)
+        else:
+            ctx.findings.append("No matching winget AI packages found.")
+    else:
+        ctx.findings.append("winget not found.")
+
+    if have("scoop"):
+        output = run(ctx, "scoop list", ["scoop", "list"], timeout=180).stdout
+        matches = matching_names((line.split()[0] for line in lines(output) if line.split()), ctx.only)
+        if matches:
+            ctx.findings.append("scoop packages: " + ", ".join(matches))
+            run(ctx, "scoop update", ["scoop", "update"], mutate=True, timeout=1200)
+            for package in matches:
+                run(ctx, f"scoop update {package}", ["scoop", "update", package], mutate=True, timeout=1800)
+        else:
+            ctx.findings.append("No matching scoop AI packages found.")
+    else:
+        ctx.findings.append("scoop not found.")
+
+    if have("choco"):
+        output = run(ctx, "choco list local", ["choco", "list", "--local-only"], timeout=180).stdout
+        matches = matching_names((line.split()[0] for line in lines(output) if line.split()), ctx.only)
+        if matches:
+            ctx.findings.append("choco packages: " + ", ".join(matches))
+            for package in matches:
+                run(ctx, f"choco upgrade {package}", ["choco", "upgrade", package, "-y"], mutate=True, timeout=1800)
+        else:
+            ctx.findings.append("No matching choco AI packages found.")
+    else:
+        ctx.findings.append("choco not found.")
+
+
 def detect_skills(ctx: Context) -> None:
     skill_dirs = [
         Path.home() / ".codex" / "skills",
@@ -355,6 +422,9 @@ def detect_skills(ctx: Context) -> None:
 
 
 def detect_direct_apps(ctx: Context) -> None:
+    if ctx.platform != "macos":
+        ctx.findings.append(f"Skipped direct macOS app checks on {ctx.platform}.")
+        return
     app_names = [
         "Antigravity.app",
         "Claude.app",
@@ -384,6 +454,7 @@ def write_reports(ctx: Context) -> tuple[Path, Path]:
     payload = {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "apply": ctx.apply,
+        "platform": ctx.platform,
         "only": sorted(ctx.only),
         "findings": ctx.findings,
         "results": [
@@ -436,15 +507,17 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true", help="Run upgrade commands. Default is dry-run planning.")
     parser.add_argument("--only", default="", help="Comma-separated tool name filters, such as claude,codex,windsurf.")
+    parser.add_argument("--platform", choices=["auto", "macos", "windows", "linux", "other"], default="auto", help="Override platform detection.")
     return parser.parse_args(argv)
 
 
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
     only = {part.strip().lower() for part in args.only.split(",") if part.strip()}
-    ctx = Context(apply=args.apply, only=only)
+    ctx = Context(apply=args.apply, only=only, platform=normalize_platform(args.platform))
 
     detect_homebrew(ctx)
+    detect_windows_package_managers(ctx)
     detect_npm_like(ctx, "npm", ["npm", "list", "-g", "--depth=0", "--parseable"], ["npm", "install", "-g", "{package}@latest"])
     detect_npm_like(ctx, "pnpm", ["pnpm", "list", "-g", "--depth=0"], ["pnpm", "add", "-g", "{package}@latest"])
     detect_npm_like(ctx, "yarn", ["yarn", "global", "list", "--depth=0"], ["yarn", "global", "add", "{package}@latest"])
