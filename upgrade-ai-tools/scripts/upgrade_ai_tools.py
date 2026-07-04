@@ -1,0 +1,410 @@
+#!/usr/bin/env python3
+"""Inventory and upgrade installed AI developer tools and agent skills."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Iterable
+
+
+AI_HINTS = {
+    "aider",
+    "aider-chat",
+    "anthropic",
+    "antigravity",
+    "claude",
+    "claude-code",
+    "cline",
+    "codeium",
+    "codex",
+    "continue",
+    "cursor",
+    "devin",
+    "gemini",
+    "openai",
+    "roo",
+    "roo-code",
+    "windsurf",
+}
+
+NPM_SCOPED_HINTS = {
+    "@anthropic-ai/claude-code",
+    "@google/gemini-cli",
+    "@openai/codex",
+}
+
+BREW_AI_CASKS = {
+    "antigravity",
+    "claude",
+    "claude-code",
+    "cursor",
+    "devin",
+    "windsurf",
+}
+
+BREW_AI_FORMULAE = {
+    "aider",
+    "aider-chat",
+    "claude",
+    "claude-code",
+    "codex",
+    "devin",
+    "gemini-cli",
+    "openai",
+}
+
+EXTENSION_HINTS = {
+    "anthropic",
+    "claude",
+    "cline",
+    "codeium",
+    "continue",
+    "cursor",
+    "openai",
+    "roo",
+    "windsurf",
+}
+
+
+@dataclass
+class CommandResult:
+    label: str
+    command: list[str]
+    returncode: int | None
+    stdout: str = ""
+    stderr: str = ""
+    skipped: bool = False
+    note: str = ""
+
+
+@dataclass
+class Context:
+    apply: bool
+    only: set[str]
+    results: list[CommandResult] = field(default_factory=list)
+    findings: list[str] = field(default_factory=list)
+    report_dir: Path = field(default_factory=lambda: Path.home() / "ai-upgrade-reports")
+
+
+def have(command: str) -> bool:
+    return shutil.which(command) is not None
+
+
+def matches_filter(value: str, only: set[str]) -> bool:
+    if not only:
+        return True
+    lowered = value.lower()
+    return any(item in lowered for item in only)
+
+
+def shell_join(command: Iterable[str]) -> str:
+    return " ".join(shlex.quote(part) for part in command)
+
+
+def run(ctx: Context, label: str, command: list[str], *, mutate: bool = False, timeout: int = 900) -> CommandResult:
+    if mutate and not ctx.apply:
+        result = CommandResult(label=label, command=command, returncode=None, skipped=True, note="dry run")
+        ctx.results.append(result)
+        return result
+
+    try:
+        proc = subprocess.run(
+            command,
+            text=True,
+            capture_output=True,
+            timeout=timeout,
+            env={**os.environ, "NONINTERACTIVE": "1", "HOMEBREW_NO_AUTO_UPDATE": "1"},
+        )
+        result = CommandResult(
+            label=label,
+            command=command,
+            returncode=proc.returncode,
+            stdout=proc.stdout[-12000:],
+            stderr=proc.stderr[-12000:],
+        )
+    except subprocess.TimeoutExpired as exc:
+        result = CommandResult(
+            label=label,
+            command=command,
+            returncode=124,
+            stdout=(exc.stdout or "")[-12000:] if isinstance(exc.stdout, str) else "",
+            stderr=(exc.stderr or "")[-12000:] if isinstance(exc.stderr, str) else "",
+            note="timed out",
+        )
+    except OSError as exc:
+        result = CommandResult(label=label, command=command, returncode=127, stderr=str(exc))
+
+    ctx.results.append(result)
+    return result
+
+
+def lines(text: str) -> list[str]:
+    return [line.strip() for line in text.splitlines() if line.strip()]
+
+
+def is_ai_name(name: str) -> bool:
+    lowered = name.lower()
+    return lowered in NPM_SCOPED_HINTS or any(hint in lowered for hint in AI_HINTS)
+
+
+def parse_js_package_token(token: str) -> str:
+    token = token.strip().strip("`-+| ")
+    if "/node_modules/" in token:
+        token = token.rsplit("/node_modules/", 1)[1]
+    if not token or token.startswith("/"):
+        return ""
+    token = token.split()[0].strip()
+    token = re.sub(r"^[├└─│\s]+", "", token)
+    if token.startswith("@"):
+        parts = token.split("@")
+        if len(parts) >= 3:
+            return "@" + parts[1]
+        return token
+    return token.split("@", 1)[0]
+
+
+def detect_homebrew(ctx: Context) -> None:
+    if not have("brew"):
+        ctx.findings.append("Homebrew not found.")
+        return
+
+    formulae = lines(run(ctx, "brew list formulae", ["brew", "list", "--formula"], timeout=120).stdout)
+    casks = lines(run(ctx, "brew list casks", ["brew", "list", "--cask"], timeout=120).stdout)
+    matched_formulae = [name for name in formulae if name in BREW_AI_FORMULAE or is_ai_name(name)]
+    matched_casks = [name for name in casks if name in BREW_AI_CASKS or is_ai_name(name)]
+    matched_formulae = [name for name in matched_formulae if matches_filter(name, ctx.only)]
+    matched_casks = [name for name in matched_casks if matches_filter(name, ctx.only)]
+
+    if matched_formulae:
+        ctx.findings.append("Homebrew formulae: " + ", ".join(sorted(matched_formulae)))
+        run(ctx, "brew update", ["brew", "update"], mutate=True, timeout=1200)
+        run(ctx, "brew upgrade formulae", ["brew", "upgrade", *sorted(matched_formulae)], mutate=True, timeout=1800)
+    if matched_casks:
+        ctx.findings.append("Homebrew casks: " + ", ".join(sorted(matched_casks)))
+        run(ctx, "brew upgrade casks", ["brew", "upgrade", "--cask", *sorted(matched_casks)], mutate=True, timeout=1800)
+    if not matched_formulae and not matched_casks:
+        ctx.findings.append("No matching Homebrew AI formulae or casks found.")
+
+
+def detect_npm_like(ctx: Context, manager: str, list_command: list[str], upgrade_template: list[str]) -> None:
+    if not have(manager):
+        ctx.findings.append(f"{manager} not found.")
+        return
+
+    listed = run(ctx, f"{manager} global list", list_command, timeout=180)
+    packages: set[str] = set()
+    for line in lines(listed.stdout):
+        first = parse_js_package_token(line)
+        if first and (first.startswith("@") or is_ai_name(first)):
+            packages.add(first)
+    packages = {pkg for pkg in packages if is_ai_name(pkg) and matches_filter(pkg, ctx.only)}
+
+    if not packages:
+        ctx.findings.append(f"No matching global {manager} AI packages found.")
+        return
+
+    ctx.findings.append(f"{manager} packages: " + ", ".join(sorted(packages)))
+    for package in sorted(packages):
+        run(ctx, f"{manager} upgrade {package}", [part.format(package=package) for part in upgrade_template], mutate=True)
+
+
+def detect_python_tools(ctx: Context) -> None:
+    if have("pipx"):
+        output = run(ctx, "pipx list", ["pipx", "list", "--short"], timeout=120).stdout
+        packages = [line.split()[0] for line in lines(output) if line.split()]
+        matches = [pkg for pkg in packages if is_ai_name(pkg) and matches_filter(pkg, ctx.only)]
+        if matches:
+            ctx.findings.append("pipx packages: " + ", ".join(sorted(matches)))
+            for package in sorted(matches):
+                run(ctx, f"pipx upgrade {package}", ["pipx", "upgrade", package], mutate=True)
+        else:
+            ctx.findings.append("No matching pipx AI packages found.")
+    else:
+        ctx.findings.append("pipx not found.")
+
+    if have("uv"):
+        output = run(ctx, "uv tool list", ["uv", "tool", "list"], timeout=120).stdout
+        packages = [line.split()[0] for line in lines(output) if line and not line.startswith("-")]
+        matches = [pkg for pkg in packages if is_ai_name(pkg) and matches_filter(pkg, ctx.only)]
+        if matches:
+            ctx.findings.append("uv tools: " + ", ".join(sorted(matches)))
+            for package in sorted(matches):
+                run(ctx, f"uv tool upgrade {package}", ["uv", "tool", "upgrade", package], mutate=True)
+        else:
+            ctx.findings.append("No matching uv AI tools found.")
+    else:
+        ctx.findings.append("uv not found.")
+
+
+def detect_cargo(ctx: Context) -> None:
+    if not have("cargo"):
+        ctx.findings.append("cargo not found.")
+        return
+    install_root = Path.home() / ".cargo" / ".crates.toml"
+    if not install_root.exists():
+        ctx.findings.append("No cargo install registry found.")
+        return
+    text = install_root.read_text(errors="replace")
+    matches = sorted({line.split()[0].strip('"') for line in text.splitlines() if "=" in line and is_ai_name(line)})
+    matches = [name for name in matches if matches_filter(name, ctx.only)]
+    if not matches:
+        ctx.findings.append("No matching cargo AI tools found.")
+        return
+    ctx.findings.append("cargo packages: " + ", ".join(matches))
+    for package in matches:
+        run(ctx, f"cargo install {package}", ["cargo", "install", package], mutate=True, timeout=1800)
+
+
+def detect_extensions(ctx: Context) -> None:
+    for cli in ["code", "cursor", "windsurf"]:
+        if not have(cli):
+            continue
+        result = run(ctx, f"{cli} list extensions", [cli, "--list-extensions"], timeout=120)
+        exts = [ext for ext in lines(result.stdout) if any(hint in ext.lower() for hint in EXTENSION_HINTS)]
+        exts = [ext for ext in exts if matches_filter(ext, ctx.only)]
+        if not exts:
+            ctx.findings.append(f"No matching {cli} AI extensions found.")
+            continue
+        ctx.findings.append(f"{cli} extensions: " + ", ".join(sorted(exts)))
+        for ext in sorted(exts):
+            run(ctx, f"{cli} install extension {ext}", [cli, "--install-extension", ext, "--force"], mutate=True, timeout=600)
+
+
+def detect_skills(ctx: Context) -> None:
+    skill_dirs = [
+        Path.home() / ".codex" / "skills",
+        Path.home() / ".agents" / "skills",
+        Path.home() / ".claude" / "skills",
+    ]
+    existing = [path for path in skill_dirs if path.exists()]
+    if existing:
+        ctx.findings.append("Skill directories: " + ", ".join(str(path) for path in existing))
+    else:
+        ctx.findings.append("No common local agent skill directories found.")
+
+    if have("npx"):
+        run(ctx, "npx skills upgrade", ["npx", "-y", "skills", "upgrade"], mutate=True, timeout=1800)
+    else:
+        ctx.findings.append("npx not found; skipped npx skills upgrade.")
+
+
+def detect_direct_apps(ctx: Context) -> None:
+    app_names = [
+        "Antigravity.app",
+        "Claude.app",
+        "Cursor.app",
+        "Devin.app",
+        "Windsurf.app",
+    ]
+    app_roots = [Path("/Applications"), Path.home() / "Applications"]
+    found = []
+    for root in app_roots:
+        for app_name in app_names:
+            path = root / app_name
+            if path.exists() and matches_filter(app_name, ctx.only):
+                found.append(str(path))
+    if found:
+        ctx.findings.append("Direct GUI apps found; use in-app updater if not managed by Homebrew: " + ", ".join(found))
+    else:
+        ctx.findings.append("No matching direct GUI apps found outside package-manager checks.")
+
+
+def write_reports(ctx: Context) -> tuple[Path, Path]:
+    ctx.report_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    md_path = ctx.report_dir / f"ai-upgrade-report-{stamp}.md"
+    json_path = ctx.report_dir / f"ai-upgrade-report-{stamp}.json"
+
+    payload = {
+        "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "apply": ctx.apply,
+        "only": sorted(ctx.only),
+        "findings": ctx.findings,
+        "results": [
+            {
+                "label": item.label,
+                "command": item.command,
+                "returncode": item.returncode,
+                "skipped": item.skipped,
+                "note": item.note,
+                "stdout": item.stdout,
+                "stderr": item.stderr,
+            }
+            for item in ctx.results
+        ],
+    }
+    json_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+    mode = "APPLY" if ctx.apply else "DRY RUN"
+    sections = [
+        f"# AI Upgrade Report ({mode})",
+        "",
+        f"Generated: {payload['generated_at']}",
+        "",
+        "## Findings",
+        "",
+    ]
+    sections.extend(f"- {finding}" for finding in ctx.findings)
+    sections.extend(["", "## Commands", ""])
+    for item in ctx.results:
+        status = "skipped" if item.skipped else item.returncode
+        sections.extend(
+            [
+                f"### {item.label}",
+                "",
+                f"- Command: `{shell_join(item.command)}`",
+                f"- Status: `{status}`",
+                f"- Note: {item.note or 'none'}",
+                "",
+            ]
+        )
+        if item.stdout:
+            sections.extend(["Stdout:", "", "```text", item.stdout.strip(), "```", ""])
+        if item.stderr:
+            sections.extend(["Stderr:", "", "```text", item.stderr.strip(), "```", ""])
+    md_path.write_text("\n".join(sections), encoding="utf-8")
+    return md_path, json_path
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--apply", action="store_true", help="Run upgrade commands. Default is dry-run planning.")
+    parser.add_argument("--only", default="", help="Comma-separated tool name filters, such as claude,codex,windsurf.")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str]) -> int:
+    args = parse_args(argv)
+    only = {part.strip().lower() for part in args.only.split(",") if part.strip()}
+    ctx = Context(apply=args.apply, only=only)
+
+    detect_homebrew(ctx)
+    detect_npm_like(ctx, "npm", ["npm", "list", "-g", "--depth=0", "--parseable"], ["npm", "install", "-g", "{package}@latest"])
+    detect_npm_like(ctx, "pnpm", ["pnpm", "list", "-g", "--depth=0"], ["pnpm", "add", "-g", "{package}@latest"])
+    detect_npm_like(ctx, "yarn", ["yarn", "global", "list", "--depth=0"], ["yarn", "global", "add", "{package}@latest"])
+    detect_python_tools(ctx)
+    detect_cargo(ctx)
+    detect_extensions(ctx)
+    detect_skills(ctx)
+    detect_direct_apps(ctx)
+
+    md_path, json_path = write_reports(ctx)
+    print(f"Markdown report: {md_path}")
+    print(f"JSON report: {json_path}")
+
+    failed = [item for item in ctx.results if item.returncode not in (None, 0)]
+    return 1 if failed and ctx.apply else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

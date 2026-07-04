@@ -1,0 +1,4 @@
+interface:
+  display_name: "Upgrade AI Tools"
+  short_description: "Upgrade local AI tools and skills"
+  default_prompt: "Use $upgrade-ai-tools to upgrade my installed AI CLI tools, apps, IDEs, and agent skills, then write a report."
